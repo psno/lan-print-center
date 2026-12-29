@@ -1,0 +1,27 @@
+#!/bin/sh
+# LAN Print Center CUPS backend
+# 按 DEVICE_URI 中的主机地址把 spool 文件 POST 到目标 Windows 机器的 18081 /print
+TOKEN="${HERMES_USB_BRIDGE_TOKEN:-CHANGE_ME_INTERNAL_TOKEN}"
+case "$DEVICE_URI" in
+  *PRINT_HOST_B*) TARGET="${PRINT_HOST_B}"; PRINTER="${WIN_PRINTER_B:-YOUR_PRINTER_B}" ;;
+  *PRINT_HOST_A*) TARGET="${PRINT_HOST_A}"; PRINTER="${WIN_PRINTER_A:-YOUR_PRINTER_A}" ;;
+  *) echo "ERROR: unknown DEVICE_URI $DEVICE_URI" >&2; exit 1 ;;
+esac
+URL="http://$TARGET:18081/print"
+if [ "$1" = "discover" ]; then
+  echo "direct hermes://${PRINT_HOST_A:-PRINT_HOST_A}/${QUEUE_A:-PRINTER_A4} \"${DISPLAY_A:-LAN Printer A}\" \"LAN Print Center\" \"\""
+  echo "direct hermes://${PRINT_HOST_B:-PRINT_HOST_B}/${QUEUE_B:-PRINTER_A3} \"${DISPLAY_B:-LAN Printer B}\" \"LAN Print Center\" \"\""
+  exit 0
+fi
+FILE="$6"
+if [ -z "$FILE" ] || [ ! -f "$FILE" ]; then
+  echo "ERROR: no print file: $FILE" >&2
+  exit 1
+fi
+curl -sS --max-time 90 -H "X-Hermes-Token: $TOKEN" --data-binary @"$FILE" "$URL" >/dev/null
+RC=$?
+if [ "$RC" -ne 0 ]; then
+  echo "ERROR: hermes print failed rc=$RC target=$TARGET" >&2
+  exit 1
+fi
+exit 0
