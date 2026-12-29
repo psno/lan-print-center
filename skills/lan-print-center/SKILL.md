@@ -42,7 +42,7 @@ metadata:
 ## 硬性纪律
 
 - **双面**：直接赋值 `PrinterSettings.Duplex = Vertical`（A4 纵向=长边翻页，A3 横向=短边翻页）；`duplex=false` 显式 `Simplex`。**不要用 `SupportedDuplexes` 判断**（老驱动该列表常为空），**不要用 `Set-PrintConfiguration`** 改全局默认。
-- **GDI 模块一致**：`windows_gdi_print.py`、U 盘包、Linux `data/printing/windows/` 与两台 Windows 的 `C:\HermesPrintService\hermes_gdi_print.py` 必须完全相同（`Force flip around` / `Explicit simplex` 两处标记都在）。
+- **GDI 模块一致**：仓库里的 `windows_gdi_print.py` 与目标 Windows 的 `C:\HermesPrintService\hermes_gdi_print.py` 必须完全相同（`Force flip around` / `Explicit simplex` 两处标记都在）。
 - **不以 rc=0 判定出纸成功**：必须看 service.log 与 Windows 打印队列。
 - **测试打印**：带唯一 marker，≤1 张纸/项；**未经用户明确同意不得发起任何打印**。
 - **模板 JS**：若集成到既有 Jinja 模板，必须放在 `{% block scripts %}` 内，独立页面已内联。

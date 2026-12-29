@@ -89,14 +89,14 @@ python3 server.py
 - **双面不要用 `SupportedDuplexes` 判断**：很多老驱动该列表为空，直接赋值 `Duplex.Vertical` / `Simplex` 才有效。
 - **不要用 `Set-PrintConfiguration` 改打印机全局默认**：会搞乱队列 / WorkOffline。
 - **不要把 JS 写进模板的 `extra_js`**：独立页面已内联；若集成到既有 Jinja 模板，务必放在 `{% block scripts %}` 内。
-- **五处 GDI 模块保持一致**：`windows_gdi_print.py`、U 盘包、Linux `data/printing/windows/`、两台 Windows 的 `C:\HermesPrintService\hermes_gdi_print.py`。
+- **GDI 模块保持一致**：仓库里的 `windows_gdi_print.py` 与目标 Windows 的 `C:\HermesPrintService\hermes_gdi_print.py` 内容必须相同（`Force flip around` / `Explicit simplex` 两处标记都在）。
 - **判断出纸成功不能只看 rc=0**：必须查 `C:\HermesPrintService\service.log` 中的 `GDI PRINT rc=0 ... duplex=True/False paper=A3/A4` 与 `Get-PrintJob` 的 `PagesPrinted`。
 - **测试打印带唯一 marker，且 ≤1 张纸/项**。
 
 ## 安全边界
 
 - 仅绑定内网，不开放公网端口；`18081` 仅监听可信网段。
-- token 通过 `X-Hermes-Token` 校验，请自行替换为强随机值；示例里的 `CHANGE_ME_INTERNAL_TOKEN` 不是可用密钥。
+- token 通过 `X-Hermes-Token` 校验；**占位符 `CHANGE_ME_INTERNAL_TOKEN` 无法启动服务**，必须通过 `HERMES_USB_BRIDGE_TOKEN` 设置强随机值。
 - 上传目录按 `file_id` 查表，不信任客户端传入的文件路径；`cleanup` 接口可定期清理过期上传。
 
 ## License

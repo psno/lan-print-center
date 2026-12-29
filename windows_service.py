@@ -2,7 +2,7 @@
 r"""Hermes 常驻打印服务（Win10 公共电脑，开机自启）。
 
 链路：
-  Arch 8082 打印中心 → CUPS(自定义 backend) → HTTP POST 本机 18081 → Out-Printer/Print Verb → 富士 Apeos 2350
+  Arch 8082 打印中心 → CUPS(自定义 backend) → HTTP POST 本机 18081 → Out-Printer/Print Verb → 本地 USB 打印机
   Arch 18080 控制桥（target=CLIENT_ID_A）→ 同样触发本服务或直接执行 PowerShell
 
 日志：C:\HermesPrintService\service.log
@@ -97,7 +97,7 @@ def forward_to_8082(data, printer, query=""):
              b"Content-Type: application/octet-stream\r\n\r\n", data,
              ("\r\n--" + boundary + "--\r\n").encode()]
     body = b"".join(parts)
-    req = urllib.request.Request("http://%s:8082/printing/api/upload" % ARCH, data=body,
+    req = urllib.request.Request("http://%s:8082/api/upload" % ARCH, data=body,
                                  headers={"Content-Type": "multipart/form-data; boundary=" + boundary})
     with urllib.request.urlopen(req, timeout=240) as r:
         up = json.loads(r.read().decode("utf-8"))
@@ -105,7 +105,7 @@ def forward_to_8082(data, printer, query=""):
     form = urllib.parse.urlencode({"file_id": fid, "printer": queue, "copies": "1",
         "paper_size": paper, "orientation": orientation, "duplex": duplex, "color": color,
         "layout": layout, "marker": ""}).encode("utf-8")
-    req2 = urllib.request.Request("http://%s:8082/printing/api/print" % ARCH, data=form,
+    req2 = urllib.request.Request("http://%s:8082/api/print" % ARCH, data=form,
                                   headers={"Content-Type": "application/x-www-form-urlencoded"})
     with urllib.request.urlopen(req2, timeout=300) as r:
         resp = json.loads(r.read().decode("utf-8"))
