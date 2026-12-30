@@ -99,6 +99,8 @@ $handler = [System.Drawing.Printing.PrintPageEventHandler]{
   $rect = $e.PageBounds
   $e.Graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
   $e.Graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+  $e.Graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+  $e.Graphics.CompositingQuality = [System.Drawing.Drawing2D.CompositingQuality]::HighQuality
   $e.Graphics.DrawImage($img, $rect.X, $rect.Y, $rect.Width, $rect.Height)
   $img.Dispose()
   $script:pageIndex++
