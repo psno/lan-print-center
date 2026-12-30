@@ -263,20 +263,14 @@ def fit_page(dst, src_doc, src_idx, w, h, scale_pct=0):
     page = dst.new_page(width=w, height=h)
     sp = src_doc[src_idx]
     sw, sh = sp.rect.width, sp.rect.height
-    rot = 0
-    # Rotate portrait content for landscape target (and vice versa) if it improves fit
-    if (w > h) != (sw > sh):
-        rot = 90
-        sw, sh = sh, sw
+    # 方向不同时只旋转纸张（用户选横向表示纸横过来），绝不旋转正文；
+    # 按高度/宽度适应并居中，避免把竖版文件打成横躺的字。
     k = min(w / sw, h / sh)
     if scale_pct and scale_pct > 0:
         k = k * (scale_pct / 100.0)
     rw, rh = sw * k, sh * k
     rect = pymupdf.Rect((w - rw) / 2, (h - rh) / 2, (w + rw) / 2, (h + rh) / 2)
-    if rot:
-        # show_pdf_page rotates source clockwise; swap rect dims to match rotated aspect
-        rect = pymupdf.Rect((w - rh) / 2, (h - rw) / 2, (w + rh) / 2, (h + rw) / 2)
-    page.show_pdf_page(rect, src_doc, src_idx, rotate=rot)
+    page.show_pdf_page(rect, src_doc, src_idx, rotate=0)
     return page
 
 
