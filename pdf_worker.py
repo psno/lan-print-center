@@ -365,7 +365,10 @@ def grayscale_pdf(src_pdf, dst_pdf):
     return True
 
 
-def render_pngs(doc, color, dpi=150, marker=''):
+RENDER_DPI = int(os.environ.get('HERMES_RENDER_DPI', '600'))
+
+
+def render_pngs(doc, color, dpi=RENDER_DPI, marker=''):
     cs = pymupdf.csRGB if color else pymupdf.csGRAY
     pngs = []
     for i in range(doc.page_count):
@@ -409,7 +412,7 @@ def prepare(canon_path, opts, workdir):
         if subset not in ('all', 'odd', 'even'):
             fail('小册子面选择错误: %s' % subset)
         final, (fw, fh), sides = build_booklet(logical, paper, orientation, subset)
-        final = duplicate_pages(final, copies, booklet_duplex=(subset == 'all' and duplex))
+        # 份数由 GDI 容器的 meta.copies 控制
     elif layout == 'poster':
         grid = opts.get('poster_grid', '2x2')
         m = re.fullmatch(r'([1-4])x([1-4])', str(grid))
@@ -421,7 +424,7 @@ def prepare(canon_path, opts, workdir):
             fail('海报重叠毫米数必须在 0 到 30 之间')
         logical = build_logical_pages(src, indices, base_w, base_h, scale_pct)
         final = build_poster(logical, cols, rows, overlap, bool(opts.get('poster_marks', True)), base_w, base_h)
-        final = duplicate_pages(final, copies)
+        # 份数由 GDI 容器的 meta.copies 控制
     elif layout == 'twocol':
         # 双栏拼版：每张 A3 横向纸放 2 个 A4 纵向逻辑页（左列、右列），双面短边翻页
         lw, lh = PAPER['A4']
@@ -439,10 +442,9 @@ def prepare(canon_path, opts, workdir):
                 page.show_pdf_page(pymupdf.Rect(lw, 0, lw * 2, lh), logical, i0 + 1)
         if duplex and final.page_count % 2 == 1:
             final.new_page(width=sw, height=sh)
-        final = duplicate_pages(final, copies)
+        # 份数由 GDI 容器的 meta.copies 控制
     else:
         final = build_logical_pages(src, indices, base_w, base_h, scale_pct)
-        final = duplicate_pages(final, copies)
         fw, fh = base_w, base_h
     raw_pdf = str(Path(workdir) / 'final_raw.pdf')
     final.save(raw_pdf, garbage=4, deflate=True)
@@ -454,7 +456,7 @@ def prepare(canon_path, opts, workdir):
         shutil.copyfile(raw_pdf, final_pdf)
     out_doc = check_pdf(final_pdf)
     fw, fh = out_doc[0].rect.width, out_doc[0].rect.height
-    pngs = render_pngs(out_doc, color, dpi=150 if max(fw, fh) <= 900 else 130, marker=marker)
+    pngs = render_pngs(out_doc, color, dpi=RENDER_DPI, marker=marker)
     out_doc.close()
     # 写盘真实版面 PNG：预览与 Windows GDI 容器使用同一批字节
     preview_files = []
@@ -474,7 +476,7 @@ def prepare(canon_path, opts, workdir):
         'orientation': meta_orient,
         'duplex': duplex,
         'color': color,
-        'copies': 1,
+        'copies': copies,
         'title': str(opts.get('title', 'Hermes Print'))[:120],
         'png_lengths': [len(p) for p in pngs],
     }
