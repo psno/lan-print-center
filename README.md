@@ -33,7 +33,7 @@
 - 上传：PDF / DOCX / XLSX / PPTX / ODT / RTF / HTML / TXT / CSV / PNG / JPG / BMP 等，损坏文件返回明确 400
 - 排版：A3/A4/A5/B5/Letter/Legal/16K、横竖版、缩放、页码范围、黑白(gs)、多份
 - 高级版式：双栏 A3 拼版（`twocol`，每张 A3 横向排 2 个 A4 纵向页）、骑马订小册子（`booklet`）、海报分割（`poster`）
-- 预览：上传后首页预览、提交前摘要（面数 / 纸张尺寸）、最终 PDF 下载
+- 预览：上传后首页预览、按当前选项实时生成**真实打印预览**（逐面 PNG + 最终 PDF，与 GDI 出纸同源）、提交前摘要
 - 任务：CUPS 状态正确映射、任务列表、取消任务
 - 扫描：可选 SANE 扫描（需硬件支持）
 - Hermes 直接打印：`POST 18081 /print` 收到 PDF/Office/图片时自动转发到 Linux 侧走同一条链路
@@ -83,6 +83,10 @@ python3 server.py
 把 `windows_service.py`（Win10）或 `windows_service_win7.py`（Win7）、`windows_gdi_print.py`、`py38/` 运行时、`restart_service.ps1` 一起拷到目标机，右键管理员运行 `PATCH_WIN10.bat` 或 `PATCH_WIN7.bat`。脚本会备份旧服务、部署 v3 GDI 模块、通过计划任务 `HermesPrintService` 重启并自检 `18081/health`。
 
 > 注意 `windows_service.py` 顶部的 `ARCH`、`TOKEN`、`PRINTER` 需改成你的 Linux 主机地址、token 和该机本地打印机名称。
+
+## 真实打印预览
+
+上传后的首页缩略图只反映源文件；选项变化（纸张/方向/缩放/单双面/拼版/黑白/页码）会触发 `POST /api/real-preview`，跑与 `/api/print` 完全相同的 `prepare`，返回每面 PNG 与最终 PDF。预览图就是 `HERMES-GDI-PAGES-v1` 容器里送往 Windows GDI 的那批 PNG，因此缩放、拼版、方向所见即所打；提交打印时带上 `preview_token` 可直接复用同一份版面容器。
 
 ## 维护纪律（踩过的坑）
 

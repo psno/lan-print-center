@@ -260,6 +260,116 @@ async def preview_file(file_id: str):
     return FileResponse(str(p), media_type='image/png')
 
 
+def _preview_dir(token):
+    if not re.fullmatch(r'[0-9a-f]{8,32}', token or ''):
+        raise HTTPException(status_code=400, detail='无效的预览标识')
+    return UPLOAD_DIR / ('preview_' + token)
+
+
+@router.get('/preview-page/{token}/{idx}')
+async def preview_page(token: str, idx: int):
+    """读取 prepare 生成的真实出纸页面 PNG（与 GDI 容器同源）。"""
+    p = _preview_dir(token) / ('preview_page_%03d.png' % idx)
+    if not p.is_file():
+        raise HTTPException(status_code=404, detail='预览页不存在')
+    return FileResponse(str(p), media_type='image/png', headers={'Cache-Control': 'no-cache'})
+
+
+@router.get('/preview-final/{token}')
+async def preview_final_pdf(token: str):
+    """下载与出纸同源的最终 PDF（打印前核对缩放/拼版/方向）。"""
+    p = _preview_dir(token) / 'final.pdf'
+    if not p.is_file():
+        raise HTTPException(status_code=404, detail='最终 PDF 不存在')
+    return FileResponse(str(p), media_type='application/pdf',
+                        filename='print-preview-%s.pdf' % token)
+
+
+def _build_print_opts(rec, win_printer, copies, paper_size, orientation, duplex,
+                      color, pages_range, scale, layout, booklet_subset,
+                      poster_grid, poster_overlap, poster_marks, marker):
+    title = rec['original_name']
+    if marker:
+        title = title + ' [' + marker[:40] + ']'
+    return {
+        'printer': win_printer,
+        'copies': copies,
+        'paper_size': paper_size,
+        'orientation': orientation,
+        'duplex': duplex,
+        'color': color,
+        'pages_range': pages_range,
+        'scale': scale,
+        'layout': layout,
+        'booklet_subset': booklet_subset,
+        'poster_grid': poster_grid,
+        'poster_overlap': poster_overlap,
+        'poster_marks': poster_marks,
+        'marker': marker,
+        'title': title,
+    }
+
+
+@router.post('/real-preview')
+async def real_preview(payload: dict = Body(...)):
+    """提交前真实预览：跑与 /print 完全相同的 prepare，返回真实出纸页 PNG + 最终 PDF。
+
+    返回 token，打印时传 preview_token 即可复用同一份版面，保证所见即所打。
+    """
+    rec = lookup_file(str(payload.get('file_id', '')))
+    opts_in = payload.get('options') or {}
+    paper_size = str(opts_in.get('paper_size', 'A4'))
+    if paper_size not in PAPER_SIZES:
+        raise HTTPException(status_code=400, detail='不支持的纸张: %s' % paper_size)
+    printer = str(opts_in.get('printer') or '')
+    if paper_size == 'A3' and printer and printer not in A3_CAPABLE:
+        raise HTTPException(status_code=400, detail='%s 不支持 A3 纸张，请选择支持 A3 的打印机' % printer)
+    win_printer = WINDOWS_PRINTER_NAMES.get(printer, '')
+    opts = _build_print_opts(
+        rec, win_printer,
+        int(opts_in.get('copies', 1) or 1), paper_size,
+        str(opts_in.get('orientation', 'portrait')),
+        bool(opts_in.get('duplex', False)), bool(opts_in.get('color', True)),
+        str(opts_in.get('pages_range', '') or ''), float(opts_in.get('scale', 0) or 0),
+        str(opts_in.get('layout', 'normal')), str(opts_in.get('booklet_subset', 'all')),
+        str(opts_in.get('poster_grid', '2x2')), float(opts_in.get('poster_overlap', 0) or 0),
+        bool(opts_in.get('poster_marks', True)), str(opts_in.get('marker', '') or ''),
+    )
+    token = uuid.uuid4().hex[:16]
+    token_dir = _preview_dir(token)
+    token_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        res = run_worker({'command': 'prepare', 'source': rec['canonical_pdf'],
+                          'options': opts, 'workdir': str(token_dir)}, timeout=240)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail='版面预处理失败: %s' % e)
+    import shutil
+    for i, src in enumerate(res.get('preview_pngs', [])):
+        dst = token_dir / ('preview_page_%03d.png' % i)
+        if Path(src).resolve() != dst.resolve() and Path(src).is_file():
+            shutil.copyfile(src, str(dst))
+    final_pdf = token_dir / 'final.pdf'
+    if Path(res.get('final_pdf', '')).is_file() and Path(res['final_pdf']).resolve() != final_pdf.resolve():
+        shutil.copyfile(res['final_pdf'], str(final_pdf))
+    meta_out = {
+        'final_pages': res['pages'],
+        'sheet_size': [res['sheet_width_pt'], res['sheet_height_pt']],
+        'orientation': res['orientation'],
+    }
+    (token_dir / 'preview_meta.json').write_text(
+        json.dumps(meta_out, ensure_ascii=False), encoding='utf-8')
+    return {
+        'ok': True,
+        'token': token,
+        **meta_out,
+        'preview_urls': ['/api/preview-page/%s/%d' % (token, i)
+                         for i in range(res['pages'])],
+        'final_pdf_url': '/api/preview-final/%s' % token,
+    }
+
+
 @router.get('/source/{file_id}')
 async def download_source(file_id: str):
     rec = lookup_file(file_id)
@@ -303,6 +413,7 @@ async def submit_print(
     poster_overlap: float = Form(0),
     poster_marks: bool = Form(True),
     marker: str = Form(''),
+    preview_token: str = Form(''),
     file_path: str = Form(''),
     original_name: str = Form(''),
 ):
@@ -333,44 +444,51 @@ async def submit_print(
     if paper_size == 'A3' and printer not in A3_CAPABLE:
         raise HTTPException(status_code=400, detail='%s 不支持 A3 纸张，请选择支持 A3 的打印机' % printer)
     rec = lookup_file(file_id)
-    title = rec['original_name']
-    if marker:
-        title = title + ' [' + marker[:40] + ']'
-    opts = {
-        'printer': win_printer,
-        'copies': copies,
-        'paper_size': paper_size,
-        'orientation': orientation,
-        'duplex': duplex,
-        'color': color,
-        'pages_range': pages_range,
-        'scale': scale,
-        'layout': layout,
-        'booklet_subset': booklet_subset,
-        'poster_grid': poster_grid,
-        'poster_overlap': poster_overlap,
-        'poster_marks': poster_marks,
-        'marker': marker,
-        'title': title,
-    }
-    workdir = UPLOAD_DIR / ('job_' + file_id + '_' + uuid.uuid4().hex[:8])
-    try:
-        res = run_worker({'command': 'prepare', 'source': rec['canonical_pdf'],
-                          'options': opts, 'workdir': str(workdir)}, timeout=240)
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail='版面预处理失败: %s' % e)
+    opts = _build_print_opts(
+        rec, win_printer, copies, paper_size, orientation, duplex, color,
+        pages_range, scale, layout, booklet_subset, poster_grid,
+        poster_overlap, poster_marks, marker)
+    # 复用真实预览已生成的版面容器：保证打印结果与预览严格是同一批 PNG
+    preview_dir = None
+    pmeta = None
+    if re.fullmatch(r'[0-9a-f]{8,32}', preview_token or ''):
+        cand = UPLOAD_DIR / ('preview_' + preview_token)
+        cand_bin = cand / 'hermes_gdi.bin'
+        cand_meta = cand / 'preview_meta.json'
+        if cand_bin.is_file() and cand_meta.is_file():
+            try:
+                pmeta = json.loads(cand_meta.read_text(encoding='utf-8'))
+                preview_dir = cand
+            except Exception:
+                pmeta = None
+    if preview_dir is not None:
+        res = {
+            'container_path': str(preview_dir / 'hermes_gdi.bin'),
+            'final_pdf': str(preview_dir / 'final.pdf'),
+            'pages': int(pmeta.get('final_pages', 1)) * int(opts['copies']),
+            'sheet_width_pt': pmeta.get('sheet_size', [0, 0])[0],
+            'sheet_height_pt': pmeta.get('sheet_size', [0, 0])[1],
+            'orientation': pmeta.get('orientation', opts['orientation']),
+        }
+    else:
+        workdir = UPLOAD_DIR / ('job_' + file_id + '_' + uuid.uuid4().hex[:8])
+        try:
+            res = run_worker({'command': 'prepare', 'source': rec['canonical_pdf'],
+                              'options': opts, 'workdir': str(workdir)}, timeout=240)
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(status_code=500, detail='版面预处理失败: %s' % e)
     cups_opts = {
         'copies': '1',
         'media': paper_size,
         'orientation-requested': '4' if res['orientation'] == 'landscape' else '3',
         'sides': 'two-sided-long-edge' if duplex else 'one-sided',
         'print-color-mode': 'color' if color else 'monochrome',
-        'job-name': title,
+        'job-name': opts['title'],
     }
     try:
-        job_id = conn.printFile(printer, res['container_path'], title, cups_opts)
+        job_id = conn.printFile(printer, res['container_path'], opts['title'], cups_opts)
     except Exception as e:
         raise HTTPException(status_code=500, detail='CUPS 提交失败: %s' % e)
     summary_bits = ['%s' % paper_size, '横向' if res['orientation'] == 'landscape' else '纵向',
@@ -385,7 +503,7 @@ async def submit_print(
         summary_bits.append('海报:' + poster_grid)
     record_job({
         'job_id': job_id,
-        'title': title,
+        'title': opts['title'],
         'printer': printer,
         'file_id': file_id,
         'original_name': rec['original_name'],
@@ -401,7 +519,7 @@ async def submit_print(
         'success': True,
         'job_id': job_id,
         'printer': printer,
-        'title': title,
+        'title': opts['title'],
         'final_pages': res['pages'],
         'sheet_size': [res['sheet_width_pt'], res['sheet_height_pt']],
         'orientation': res['orientation'],

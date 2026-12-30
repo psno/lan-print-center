@@ -462,6 +462,12 @@ def prepare(canon_path, opts, workdir):
     fw, fh = out_doc[0].rect.width, out_doc[0].rect.height
     pngs = render_pngs(out_doc, color, dpi=150 if max(fw, fh) <= 900 else 130, marker=marker)
     out_doc.close()
+    # 写盘真实版面 PNG：预览与 Windows GDI 容器使用同一批字节
+    preview_files = []
+    for i, png in enumerate(pngs):
+        p = str(Path(workdir) / ('preview_page_%03d.png' % i))
+        Path(p).write_bytes(png)
+        preview_files.append(p)
     if fw > fh:
         meta_w, meta_h, meta_orient = fh, fw, 'landscape'
     else:
@@ -491,6 +497,8 @@ def prepare(canon_path, opts, workdir):
         'sheet_height_pt': round(fh, 2),
         'orientation': meta_orient,
         'preview_png': base64.b64encode(pngs[0]).decode('ascii'),
+        'preview_pngs': preview_files,
+        'final_pdf': final_pdf,
         'meta': meta,
     }
 
